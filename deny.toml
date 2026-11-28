@@ -4,7 +4,11 @@
 [advisories]
 # Every RustSec advisory for a crate in Cargo.lock fails the check, including
 # unmaintained and unsound ones. An exception goes here with its ID and why.
-ignore = []
+ignore = [
+    # chrono is unmaintained and has no safe upgrade. It comes in through rmcp
+    # 3.x (the official MCP Rust SDK), not used directly. Review when rmcp drops it.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; via rmcp 3.x; no safe upgrade" },
+]
 
 [licenses]
 # The licences this crate's dependencies use today, each one compatible with
