@@ -1,5 +1,10 @@
 # Rust MCP Preflight
 
+[![CI](https://github.com/Wolfe-Jam/rust-mcp-preflight/actions/workflows/ci.yml/badge.svg)](https://github.com/Wolfe-Jam/rust-mcp-preflight/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/rust-mcp-preflight?color=e6822c)](https://crates.io/crates/rust-mcp-preflight)
+[![MSRV 1.88](https://img.shields.io/badge/MSRV-1.88-555)](Cargo.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Check an MCP Registry listing **before** you publish it.
 
 `mcp-publisher validate` checks the shape of `server.json`. It doesn't check that the registry will accept your package: that only happens at `mcp-publisher publish`, after the crate version is already on crates.io and can't be changed. Rust MCP Preflight runs those checks first.
@@ -51,6 +56,19 @@ Preflight: server.json
 
 Ready: no failures, 1 warning(s).
 ```
+
+### In GitHub Actions
+
+The README check reads the crate version from crates.io, so run Preflight in your release workflow after `cargo publish` and before `mcp-publisher publish`: a FAIL stops the job before the listing goes out.
+
+```yaml
+- uses: taiki-e/install-action@v2
+  with:
+    tool: rust-mcp-preflight@0.2.3
+- run: rust-mcp-preflight server.json
+```
+
+[mcp-better](https://github.com/Wolfe-Jam/mcp-better/blob/main/.github/workflows/ci.yml) runs it this way on every pull request, and skips the check while a new version isn't on crates.io yet ([`scripts/preflight.sh`](https://github.com/Wolfe-Jam/mcp-better/blob/main/scripts/preflight.sh)).
 
 ## Use it from an MCP client
 
