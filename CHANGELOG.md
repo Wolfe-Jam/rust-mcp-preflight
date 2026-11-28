@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.2.4 (2026-11-28)
+
+A dependency security fix: `url` 2.5.9.
+
+- `url` 2.5.9 (was 2.5.8), for RUSTSEC-2026-0592: `Url::origin()` overflowed the stack on deeply nested `blob:` URLs. Preflight's own code doesn't call `origin()`; `url` comes in through `reqwest` and `hickory`. `form_urlencoded` 1.2.3 comes with it.
+- `chrono` is unmaintained (RUSTSEC-2026-0543) and has no safe upgrade. It comes in through `rmcp` 3.x, not used directly, so `deny.toml` lists the advisory with that reason; to be reviewed when `rmcp` drops it. The dependency check passes again.
+- README: badges and a GitHub Actions step for your release workflow (after `cargo publish`, before `mcp-publisher publish`). The repo has a CONTRIBUTING.md and issue templates.
+- Not re-checked against the registry's latest. The weekly check found `internal/validators/validators.go` changed after `115f852` (size limits on publish and edit, private hosts refused in remote URLs, an OSV malware check, a refactor). Those are for the next release; this one changes no check.
+
 ## 0.2.3 (2026-11-14)
 
 Back in step with the registry: every published key counts, and a temporary failure fetching the HTTP key is tried once more.
