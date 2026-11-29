@@ -29,15 +29,17 @@ jobs:
       - name: Download release files and compute SHA256
         run: |
           VERSION="${VERSION#v}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           BASE="https://github.com/Wolfe-Jam/rust-mcp-preflight/releases/download/v${VERSION}"
           # -f: a missing file fails the run instead of hashing GitHub's 404 page.
           for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu; do
             curl -fsSL "${BASE}/rust-mcp-preflight-v${VERSION}-${t}.tar.gz" -o "${t}.tar.gz"
           done
-          echo "SHA_ARM64=$(shasum -a 256 aarch64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
-          echo "SHA_X86_MAC=$(shasum -a 256 x86_64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
-          echo "SHA_X86_LINUX=$(shasum -a 256 x86_64-unknown-linux-gnu.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          {
+            echo "VERSION=$VERSION"
+            echo "SHA_ARM64=$(shasum -a 256 aarch64-apple-darwin.tar.gz | cut -d' ' -f1)"
+            echo "SHA_X86_MAC=$(shasum -a 256 x86_64-apple-darwin.tar.gz | cut -d' ' -f1)"
+            echo "SHA_X86_LINUX=$(shasum -a 256 x86_64-unknown-linux-gnu.tar.gz | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
         env:
           VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.workflow_run.head_branch }}
 
