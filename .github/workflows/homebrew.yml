@@ -1,0 +1,65 @@
+name: Update Homebrew
+on:
+  # After "Release binaries" has built and uploaded the files (release.yml
+  # starts on release: published, so the files don't exist at that moment).
+  workflow_run:
+    workflows: ["Release binaries"]
+    types: [completed]
+  # Re-send a published version to the tap by hand.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published version to send to the tap (e.g. 0.2.4)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  homebrew:
+    # Only a successful release build (head_branch is the tag, e.g. v0.2.4);
+    # a hand-run rebuild on a branch is skipped.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'release' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release files and compute SHA256
+        run: |
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          BASE="https://github.com/Wolfe-Jam/rust-mcp-preflight/releases/download/v${VERSION}"
+          # -f: a missing file fails the run instead of hashing GitHub's 404 page.
+          for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu; do
+            curl -fsSL "${BASE}/rust-mcp-preflight-v${VERSION}-${t}.tar.gz" -o "${t}.tar.gz"
+          done
+          echo "SHA_ARM64=$(shasum -a 256 aarch64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SHA_X86_MAC=$(shasum -a 256 x86_64-apple-darwin.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SHA_X86_LINUX=$(shasum -a 256 x86_64-unknown-linux-gnu.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+        env:
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.workflow_run.head_branch }}
+
+      # A short-lived token from the wolfe-jam-homebrew GitHub App (Actions:
+      # write on the two Wolfe-Jam Homebrew taps only), expiring within the hour.
+      - name: Mint a token for the tap
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.HOMEBREW_APP_ID }}
+          private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+          owner: Wolfe-Jam
+          repositories: homebrew-mcp
+
+      - name: Update Homebrew formula
+        run: |
+          gh workflow run update-formula.yml \
+            -R Wolfe-Jam/homebrew-mcp \
+            -f formula=rust-mcp-preflight \
+            -f version="$VERSION" \
+            -f sha256_arm64_macos="$SHA_ARM64" \
+            -f sha256_x86_macos="$SHA_X86_MAC" \
+            -f sha256_x86_linux="$SHA_X86_LINUX"
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
