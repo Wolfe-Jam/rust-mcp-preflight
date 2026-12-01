@@ -30,7 +30,7 @@ jobs:
       # The action runs cargo 1.85 in its own image (below this crate's MSRV, 1.88; fine
       # today). If a dependency ever needs a newer cargo, this goes red, not green:
       # then run `cargo install --locked cargo-deny` on dtolnay/rust-toolchain instead.
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
 
   licences:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-about@0.9.3
       # Offline after the fetch, so the file comes only from the crates themselves.
