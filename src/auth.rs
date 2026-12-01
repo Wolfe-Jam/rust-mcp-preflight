@@ -255,9 +255,13 @@ fn lookup_error(e: &NetError, name: &str) -> Result<Vec<String>, String> {
 
 /// Addresses the registry refuses to fetch from (http.go `isBlockedIP`):
 /// loopback, private (RFC 1918, ULA), link-local, multicast, unspecified,
-/// CGNAT (100.64.0.0/10), and the IPv6 ranges that embed an IPv4 address or
-/// route to a site (6to4, NAT64, site-local). IPv4-mapped IPv6 is judged as
-/// its IPv4 address.
+/// the special-purpose IPv4 blocks (0.0.0.0/8, CGNAT 100.64.0.0/10,
+/// 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4), GKE's default Service range
+/// (34.118.224.0/20), and the IPv6 ranges that embed an IPv4 address, discard,
+/// or route to a site (6to4, Teredo, NAT64, IPv4-compatible, SIIT, 100::/64,
+/// site-local). IPv4-mapped IPv6 is judged as its IPv4 address. The
+/// registry's KUBERNETES_SERVICE_HOST check is about its own cluster, so it
+/// is not ported.
 fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_blocked_v4(v4),
@@ -269,13 +273,17 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
 }
 
 fn is_blocked_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
+    let [a, b, c, _] = ip.octets();
     ip.is_loopback()
         || ip.is_private()
         || ip.is_link_local()
         || ip.is_multicast()
-        || ip.is_unspecified()
-        || (a == 100 && (64..128).contains(&b))
+        || a == 0 // 0.0.0.0/8, includes unspecified
+        || (a == 100 && (64..128).contains(&b)) // CGNAT 100.64.0.0/10
+        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24
+        || (a == 198 && (b == 18 || b == 19)) // benchmarking 198.18.0.0/15
+        || a >= 240 // 240.0.0.0/4, includes broadcast
+        || (a == 34 && b == 118 && (224..240).contains(&c)) // GKE 34.118.224.0/20
 }
 
 fn is_blocked_v6(ip: Ipv6Addr) -> bool {
@@ -287,8 +295,12 @@ fn is_blocked_v6(ip: Ipv6Addr) -> bool {
         || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
         || (s[0] & 0xffc0) == 0xfec0 // site-local fec0::/10
         || s[0] == 0x2002 // 6to4 2002::/16
+        || s[..2] == [0x2001, 0] // Teredo 2001::/32
         || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] // NAT64 64:ff9b::/96
         || s[..3] == [0x64, 0xff9b, 1] // NAT64 local-use 64:ff9b:1::/48
+        || s[..6] == [0, 0, 0, 0, 0, 0] // IPv4-compatible ::/96
+        || s[..6] == [0, 0, 0, 0, 0xffff, 0] // SIIT ::ffff:0:0:0/96
+        || s[..4] == [0x100, 0, 0, 0] // discard-only 100::/64
 }
 
 /// The client the key is fetched with: the registry's `Accept: text/plain`,
@@ -898,6 +910,20 @@ mod tests {
             "64:ff9b:1::1",
             "::ffff:10.0.0.1",
             "::ffff:127.0.0.1",
+            // Added with registry e7178ca (http.go, special-purpose ranges).
+            "0.1.2.3",
+            "192.0.0.8",
+            "198.18.0.1",
+            "198.19.255.255",
+            "240.0.0.1",
+            "255.255.255.255",
+            "34.118.224.1",
+            "34.118.239.255",
+            "2001::1",
+            "::a00:1",
+            "::ffff:0:a00:1",
+            "100::1",
+            "::ffff:198.18.0.1",
         ];
         for ip in blocked {
             assert!(is_blocked_ip(ip.parse().unwrap()), "{ip} should be refused");
@@ -909,6 +935,16 @@ mod tests {
             "172.32.0.1",
             "2606:4700::1111",
             "::ffff:8.8.8.8",
+            "1.0.0.1",
+            "192.0.1.1",
+            "198.17.255.255",
+            "198.20.0.1",
+            "223.255.255.254",
+            "34.118.223.255",
+            "34.118.240.0",
+            "2001:4860::8888",
+            "2001:db8::1",
+            "100:0:0:1::1",
         ];
         for ip in public {
             assert!(!is_blocked_ip(ip.parse().unwrap()), "{ip} is public");
