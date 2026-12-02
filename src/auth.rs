@@ -128,12 +128,23 @@ pub fn evaluate(records: &[String]) -> Found {
     }
 }
 
+/// `disallowedAuthDomainSuffixes` in common.go: names that resolve only inside
+/// private networks.
+const DISALLOWED_AUTH_DOMAIN_SUFFIXES: [&str; 4] = ["localhost", "internal", "local", "home.arpa"];
+
 /// `IsValidDomain` in common.go.
 fn is_valid_domain(domain: &str) -> bool {
     if domain.is_empty() || domain.len() > 253 || domain.parse::<std::net::IpAddr>().is_ok() {
         return false;
     }
     if !domain.contains('.') {
+        return false;
+    }
+    let lower = domain.to_ascii_lowercase();
+    if DISALLOWED_AUTH_DOMAIN_SUFFIXES
+        .iter()
+        .any(|s| lower == *s || lower.ends_with(&format!(".{s}")))
+    {
         return false;
     }
     Regex::new(
@@ -876,6 +887,25 @@ mod tests {
         assert!(is_github_pages(&domain_of("io.github.you")));
         assert!(!is_valid_domain("127.0.0.1"));
         assert!(!is_valid_domain("localhost"));
+        // Added with registry e7178ca (common.go, private-network suffixes).
+        for d in [
+            "api.localhost",
+            "svc.internal",
+            "printer.local",
+            "nas.home.arpa",
+            "API.Internal",
+        ] {
+            assert!(!is_valid_domain(d), "{d}");
+        }
+        // A label that only contains one of them is fine.
+        for d in [
+            "internal.example.com",
+            "localhost.example.com",
+            "mylocal.dev",
+            "notinternal.com",
+        ] {
+            assert!(is_valid_domain(d), "{d}");
+        }
     }
 
     #[test]

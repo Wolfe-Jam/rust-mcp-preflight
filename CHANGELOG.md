@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Back in step with the registry's `main` at `0a04a16` (was `115f852`): the checks every publish runs before any lookup, and the namespace domains it refuses.
+
+- **Size limits** (`submission_size.go`): `server.json` over 128 KiB, any one string over 4 KiB (in a package, its transport, arguments, environment variables, headers, variables and choices, and in remotes) and a publisher `_meta` over 4 KiB are refused, with the path and size, never the value. The file is measured as written; the registry measures its typed copy, which drops unknown fields, so a file padded with them can be refused here and accepted there, never the reverse.
+- **`.` and `..`** as a package identifier, or as the version of an npm, PyPI, NuGet or cargo package, are refused (`package.go`): they'd stay dot segments in the registry's lookup URL.
+- **At most 16 distinct packages** per server version (`package.go`, keyed as the registry keys them: type, base URL, identifier, version, hash).
+- **Namespace domains** ending in `localhost`, `internal`, `local` or `home.arpa` are refused for the DNS and HTTP login (`common.go`), as are the special-purpose address ranges the registry added to the HTTP key fetch (`http.go`, #34).
+- The registry's own test cases for the size limits and the ownership cap run here too. Not ported, on purpose: remote URL checks (`remote_url.go`: Preflight doesn't check remotes) and the OSV malware check (a live lookup whose effect depends on the registry's configuration). `.github/registry-port.txt` says so.
+
 ## 0.2.4 (2026-11-28)
 
 A dependency security fix: `url` 2.5.9.
