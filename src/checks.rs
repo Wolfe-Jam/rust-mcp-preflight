@@ -215,6 +215,19 @@ pub fn check_server_json(text: &str) -> Report {
         }
     }
 
+    // remote_url.go isn't ported: say so for each remote, so "no failures" is
+    // never read as "the remotes are fine". The URL isn't printed (it can carry
+    // a credential).
+    if let Some(remotes) = v.get("remotes").and_then(Value::as_array) {
+        for (i, rem) in remotes.iter().enumerate() {
+            let t = rem.get("type").and_then(Value::as_str).unwrap_or("?");
+            r.push(
+                Status::Info,
+                format!("remotes[{i}] ({t}): not checked by Preflight; the registry checks its URL and resolves its host at publish"),
+            );
+        }
+    }
+
     let packages = v.get("packages").and_then(Value::as_array);
     let Some(packages) = packages.filter(|p| !p.is_empty()) else {
         if v.get("remotes")
@@ -1356,6 +1369,17 @@ mod write_preflight_tests {
                 .iter()
                 .any(|(s, m)| *s == Status::Pass && m.contains("cargo crate \"..\""))
         );
+    }
+
+    #[test]
+    fn every_remote_says_it_is_not_checked() {
+        let text = format!(
+            r#"{{{HEAD},"remotes":[{{"type":"streamable-http","url":"http://10.0.0.1/mcp?token=made-up"}}]}}"#
+        );
+        let r = check_server_json(&text);
+        assert!(r.lines.iter().any(|(s, m)| *s == Status::Info
+            && m.starts_with("remotes[0] (streamable-http): not checked by Preflight")));
+        assert!(!r.lines.iter().any(|(_, m)| m.contains("made-up")));
     }
 
     #[test]

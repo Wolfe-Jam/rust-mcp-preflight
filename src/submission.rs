@@ -3,6 +3,8 @@
 //! any registry, malware or DNS lookup. Ported from
 //! `internal/validators/submission_size.go` (size limits) and
 //! `internal/validators/package.go` (dot segments, the ownership-check cap).
+//! Its fourth rule, `remote-host-lookup-limit` (remote_url.go), is not ported:
+//! Preflight doesn't check remotes.
 
 use std::collections::HashSet;
 
@@ -36,9 +38,11 @@ pub fn go_json_len(v: &Value) -> usize {
 /// `validateSubmissionSize`: the first size problem, as the registry reports it
 /// (a path and a message, never the submitted value), or `None`.
 ///
-/// The registry measures its typed `ServerJSON`, which drops fields it doesn't
-/// know; this measures the file as written, so a file padded with unknown
-/// fields can be refused here and accepted there, never the other way round.
+/// The registry measures its typed `ServerJSON`; this measures the file as
+/// written. They can differ: the typed copy drops fields it doesn't know, writes
+/// required fields left out (`"name":""`), and Go formats some numbers longer
+/// than serde_json (`0.000002`, not `2e-6`). Near a limit, the two counts can
+/// disagree either way.
 pub fn submission_size_problem(v: &Value) -> Option<(String, String)> {
     let publisher = "_meta[\"io.modelcontextprotocol.registry/publisher-provided\"]";
     if let Some(ext) = v.pointer("/_meta/io.modelcontextprotocol.registry~1publisher-provided") {

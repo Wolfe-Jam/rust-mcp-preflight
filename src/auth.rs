@@ -887,7 +887,7 @@ mod tests {
         assert!(is_github_pages(&domain_of("io.github.you")));
         assert!(!is_valid_domain("127.0.0.1"));
         assert!(!is_valid_domain("localhost"));
-        // Added with registry e7178ca (common.go, private-network suffixes).
+        // Added with registry 03e214e (registry#1470; common.go, private-network suffixes).
         for d in [
             "api.localhost",
             "svc.internal",
