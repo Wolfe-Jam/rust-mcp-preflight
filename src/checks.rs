@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::submission;
 use crate::token;
 
 const CRATES_IO: &str = "https://crates.io";
@@ -187,6 +188,15 @@ pub fn check_server_json(text: &str) -> Report {
         Some(_) => {}
     }
 
+    // The registry's write preflight (validateWritePreflight): size limits on
+    // the whole file, the publisher extension and every nested string.
+    if let Some((_, msg)) = submission::submission_size_problem(&v) {
+        r.push(
+            Status::Fail,
+            format!("over the registry's size limit: {msg}"),
+        );
+    }
+
     match token::server_name_problem(name) {
         None => r.push(
             Status::Pass,
@@ -202,6 +212,19 @@ pub fn check_server_json(text: &str) -> Report {
             if let Some(why) = version_problem(tv) {
                 r.push(Status::Fail, format!("version: {why}"));
             }
+        }
+    }
+
+    // remote_url.go isn't ported: say so for each remote, so "no failures" is
+    // never read as "the remotes are fine". The URL isn't printed (it can carry
+    // a credential).
+    if let Some(remotes) = v.get("remotes").and_then(Value::as_array) {
+        for (i, rem) in remotes.iter().enumerate() {
+            let t = rem.get("type").and_then(Value::as_str).unwrap_or("?");
+            r.push(
+                Status::Info,
+                format!("remotes[{i}] ({t}): not checked by Preflight; the registry checks its URL and resolves its host at publish"),
+            );
         }
     }
 
@@ -239,6 +262,15 @@ pub fn check_server_json(text: &str) -> Report {
         let id = p.get("identifier").and_then(Value::as_str).unwrap_or("");
         let at = format!("packages[{i}]");
 
+        // packageDotSegmentFields (package.go): `.` and `..` would stay dot
+        // segments in the registry's lookup URL.
+        let dots = submission::dot_segment_fields(p);
+        for field in &dots {
+            r.push(
+                Status::Fail,
+                format!("{at}: {field} can't be \".\" or \"..\""),
+            );
+        }
         // The registry's validatePackageField, which runs on every package.
         if id.contains(char::is_whitespace) {
             r.push(
@@ -299,7 +331,7 @@ pub fn check_server_json(text: &str) -> Report {
                 Status::Fail,
                 format!("{at}: \"identifier\" (the crate name) is missing"),
             );
-        } else {
+        } else if !dots.contains(&"identifier") {
             r.push(Status::Pass, format!("{at}: cargo crate \"{id}\""));
         }
         match p.get("version").and_then(Value::as_str) {
@@ -356,6 +388,20 @@ pub fn check_server_json(text: &str) -> Report {
                 format!("{at}: drop \"runtimeHint\": cargo has no per-run runner (users cargo install once)"),
             );
         }
+    }
+    // ownershipCheckIndices (package.go): at most 16 distinct packages to check.
+    if let Some(i) = submission::ownership_limit_index(packages) {
+        let id = packages[i]
+            .get("identifier")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        r.push(
+            Status::Fail,
+            format!(
+                "packages[{i}] ({id}): over the registry's limit of {} distinct package ownership checks per server version",
+                submission::MAX_PACKAGE_OWNERSHIP_CHECKS
+            ),
+        );
     }
     r
 }
@@ -1290,5 +1336,71 @@ mod tests {
         );
         let no_list = serde_json::json!({ "servers": null, "metadata": {} });
         assert_eq!(scan_page(&no_list, "a.b/widget"), Page::Unreadable);
+    }
+}
+
+#[cfg(test)]
+mod write_preflight_tests {
+    use super::*;
+
+    fn fails(text: &str) -> Vec<String> {
+        check_server_json(text)
+            .lines
+            .into_iter()
+            .filter(|(s, _)| *s == Status::Fail)
+            .map(|(_, m)| m)
+            .collect()
+    }
+
+    const HEAD: &str = r#""$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json","name":"io.github.example-user/demo","version":"1.0.0""#;
+
+    #[test]
+    fn dot_segments_fail_and_are_not_passed() {
+        let text = format!(
+            r#"{{{HEAD},"packages":[{{"registryType":"cargo","identifier":"..","version":"1.0.0","transport":{{"type":"stdio"}}}}]}}"#
+        );
+        let r = check_server_json(&text);
+        assert!(
+            r.lines.iter().any(|(s, m)| *s == Status::Fail
+                && m == "packages[0]: identifier can't be \".\" or \"..\"")
+        );
+        assert!(
+            !r.lines
+                .iter()
+                .any(|(s, m)| *s == Status::Pass && m.contains("cargo crate \"..\""))
+        );
+    }
+
+    #[test]
+    fn every_remote_says_it_is_not_checked() {
+        let text = format!(
+            r#"{{{HEAD},"remotes":[{{"type":"streamable-http","url":"http://10.0.0.1/mcp?token=made-up"}}]}}"#
+        );
+        let r = check_server_json(&text);
+        assert!(r.lines.iter().any(|(s, m)| *s == Status::Info
+            && m.starts_with("remotes[0] (streamable-http): not checked by Preflight")));
+        assert!(!r.lines.iter().any(|(_, m)| m.contains("made-up")));
+    }
+
+    #[test]
+    fn size_and_ownership_limits_fail() {
+        let big = "x".repeat(submission::MAX_NESTED_STRING_BYTES + 1);
+        let text = format!(
+            r#"{{{HEAD},"packages":[{{"registryType":"cargo","identifier":"demo","version":"1.0.0","runtimeHint":"{big}","transport":{{"type":"stdio"}}}}]}}"#
+        );
+        assert!(
+            fails(&text)
+                .iter()
+                .any(|m| m.contains("runtimeHint is 4097 bytes (limit 4096)"))
+        );
+        let pkgs: Vec<String> = (0..17)
+            .map(|i| format!(r#"{{"registryType":"cargo","identifier":"c{i}","version":"1.0.0","transport":{{"type":"stdio"}}}}"#))
+            .collect();
+        let text = format!(r#"{{{HEAD},"packages":[{}]}}"#, pkgs.join(","));
+        assert!(
+            fails(&text)
+                .iter()
+                .any(|m| m.starts_with("packages[16] (c16): over the registry's limit of 16"))
+        );
     }
 }

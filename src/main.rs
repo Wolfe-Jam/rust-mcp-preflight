@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 mod auth;
 mod checks;
 mod server;
+mod submission;
 mod token;
 
 const HELP: &str = "\

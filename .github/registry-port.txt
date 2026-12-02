@@ -5,16 +5,20 @@
 # the change, update the port if it needs it, then move the commit here
 # (the full 40-character SHA: GitHub fetches only those).
 
-commit 115f85225c9fac5281d8a2dc8551cf49b004d2f9
-# Held here until the validators.go, utils.go and common.go changes up to
-# e7178ca are ported (0.2.5). auth/http.go's ranges up to e7178ca are ported (#34).
+commit 0a04a16817d437563b0106b6ec978149ec70ee0e
+
+# Not ported, on purpose: internal/validators/remote_url.go (Preflight doesn't
+# check remotes: no DNS lookups of remote hosts) and the OSV malware check in
+# validators.go (a live lookup whose effect depends on the registry's config).
 
 # path                                            ported in
 internal/validators/registries/cargo.go           src/checks.rs  (the README check)
 internal/validators/registries/mcpname.go         src/token.rs   (the mcp-name match)
-internal/validators/validators.go                 src/token.rs, src/checks.rs  (name, version, package and transport rules)
+internal/validators/validators.go                 src/token.rs, src/checks.rs, src/submission.rs  (name, version, package and transport rules, write preflight)
 internal/validators/schema.go                     src/checks.rs  ($schema: required, version readable)
 internal/validators/utils.go                      src/checks.rs  (templated URLs)
+internal/validators/submission_size.go            src/submission.rs  (size limits)
+internal/validators/package.go                    src/submission.rs  (dot segments, ownership-check cap)
 internal/api/handlers/v0/auth/common.go           src/auth.rs    (record, keys, permissions)
 internal/api/handlers/v0/auth/dns.go              src/auth.rs    (TXT lookup, wrong selectors)
 internal/api/handlers/v0/auth/http.go             src/auth.rs    (the .well-known fetch)
