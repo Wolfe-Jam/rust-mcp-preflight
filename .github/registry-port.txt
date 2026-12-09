@@ -5,7 +5,7 @@
 # the change, update the port if it needs it, then move the commit here
 # (the full 40-character SHA: GitHub fetches only those).
 
-commit 0a04a16817d437563b0106b6ec978149ec70ee0e
+commit 5e7f5d0a28bb3fa1f774111a0be87d4234c4a4eb
 
 # Not ported, on purpose: internal/validators/remote_url.go (Preflight doesn't
 # check remotes: no DNS lookups of remote hosts) and the OSV malware check in
@@ -14,7 +14,7 @@ commit 0a04a16817d437563b0106b6ec978149ec70ee0e
 # path                                            ported in
 internal/validators/registries/cargo.go           src/checks.rs  (the README check)
 internal/validators/registries/mcpname.go         src/token.rs   (the mcp-name match)
-internal/validators/validators.go                 src/token.rs, src/checks.rs, src/submission.rs  (name, version, package and transport rules, write preflight)
+internal/validators/validators.go                 src/token.rs, src/checks.rs, src/submission.rs  (name, version, package and transport rules, websiteUrl, install option, write preflight)
 internal/validators/schema.go                     src/checks.rs  ($schema: required, version readable)
 internal/validators/utils.go                      src/checks.rs  (templated URLs)
 internal/validators/submission_size.go            src/submission.rs  (size limits)

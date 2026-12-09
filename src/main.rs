@@ -11,6 +11,7 @@ mod checks;
 mod server;
 mod submission;
 mod token;
+mod weburl;
 
 const HELP: &str = "\
 rust-mcp-preflight: check an MCP Registry listing before you publish it

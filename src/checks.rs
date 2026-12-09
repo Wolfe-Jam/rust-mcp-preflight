@@ -215,6 +215,22 @@ pub fn check_server_json(text: &str) -> Report {
         }
     }
 
+    // websiteUrl: validators.go validateWebsiteURL (absolute, https, a host, no
+    // characters that break an href). Empty is allowed: the field is optional.
+    let website = match v.get("websiteUrl") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(w)) => w.as_str(),
+        Some(_) => {
+            // The registry decodes websiteUrl into a string: anything else is refused.
+            r.push(Status::Fail, "websiteUrl must be a string");
+            ""
+        }
+    };
+    let website_problems = crate::weburl::website_url_problems(website);
+    for why in &website_problems {
+        r.push(Status::Fail, format!("websiteUrl: {why}"));
+    }
+
     // remote_url.go isn't ported: say so for each remote, so "no failures" is
     // never read as "the remotes are fine". The URL isn't printed (it can carry
     // a credential).
@@ -230,6 +246,8 @@ pub fn check_server_json(text: &str) -> Report {
 
     let packages = v.get("packages").and_then(Value::as_array);
     let Some(packages) = packages.filter(|p| !p.is_empty()) else {
+        // validators.go ValidateSubmission: a package, a remote endpoint, or a
+        // websiteUrl with setup information ("missing-install-option").
         if v.get("remotes")
             .and_then(Value::as_array)
             .is_some_and(|a| !a.is_empty())
@@ -238,10 +256,15 @@ pub fn check_server_json(text: &str) -> Report {
                 Status::Info,
                 "no packages, remotes only: nothing for the cargo checks",
             );
-        } else {
+        } else if !website.is_empty() && website_problems.is_empty() {
+            r.push(
+                Status::Info,
+                "no packages or remotes, websiteUrl only: the registry accepts it as setup information; nothing for the cargo checks",
+            );
+        } else if website.is_empty() {
             r.push(
                 Status::Fail,
-                "no \"packages\" (and no \"remotes\"): nothing to list",
+                "no \"packages\", \"remotes\" or \"websiteUrl\": provide a package, a remote endpoint, or a websiteUrl with setup information",
             );
         }
         return r;
@@ -895,10 +918,13 @@ fn urlencode(s: &str) -> String {
 /// authentication page puts it: interactive `login github` can't see org
 /// memberships (registry #1468), so use GitHub Actions OIDC or a token that can.
 /// OIDC grants `io.github.<repository_owner>/*` (registry github_oidc.go).
+/// A --token must be a personal access token, ghp_ or github_pat_ (github_at.go
+/// checkToken); other tokens are refused unless they came from `login github`.
 const ORG_PUBLISH_PATHS: &str = "`mcp-publisher login github` can't publish to org namespaces yet (registry #1468). \
 As an Owner of the organization, publish from GitHub Actions (`mcp-publisher login github-oidc`), \
-or with a token: `mcp-publisher login github --token <TOKEN>` (classic token: read:org; \
-fine-grained: Organization > Members > Read-only). \
+or with a personal access token: `mcp-publisher login github --token <TOKEN>` (classic, ghp_…: read:org; \
+fine-grained, github_pat_…: Organization > Members > Read-only). \
+Other tokens are refused unless they came from `mcp-publisher login github`, so the gho_ one `gh auth token` prints won't work. \
 https://modelcontextprotocol.io/registry/authentication";
 
 fn org_namespace_warning(owner: &str) -> String {
@@ -949,6 +975,12 @@ mod tests {
         assert!(w.contains("`mcp-publisher login github --token <TOKEN>`"));
         assert!(w.contains("read:org"));
         assert!(w.contains("Members > Read-only"));
+        // github_at.go checkToken: personal access tokens only
+        assert!(w.contains("ghp_") && w.contains("github_pat_"));
+        assert!(w.contains(
+            "Other tokens are refused unless they came from `mcp-publisher login github`"
+        ));
+        assert!(w.contains("`gh auth token`"));
         assert!(w.contains("https://modelcontextprotocol.io/registry/authentication"));
         // the string continuation keeps single spaces between sentences
         assert!(!w.contains("  "), "{w}");
@@ -973,6 +1005,78 @@ mod tests {
         let r = check_server_json(GOOD);
         assert!(!r.failed(), "{}", r.render("good"));
         assert!(!statuses(&r).contains(&Status::Warn));
+    }
+
+    #[test]
+    fn website_url_follows_the_registry() {
+        // validators.go validateWebsiteURL, including website-url-missing-host
+        for ok in [
+            "",
+            "https://example.com",
+            "https://example.com/docs?x=1#y",
+            "https://u@[::1]:8443/p",
+            "HTTPS://Example.com",
+        ] {
+            assert!(crate::weburl::website_url_problems(ok).is_empty(), "{ok}");
+        }
+        let one = |u: &str| crate::weburl::website_url_problems(u).join(" | ");
+        assert!(one("https:example.com").contains("must include a host"));
+        assert!(one("https:///path").contains("must include a host"));
+        assert!(one("https://:443/").contains("must include a host"));
+        assert!(one("http://example.com").contains("must use https scheme"));
+        assert!(one("example.com/docs").contains("must be absolute"));
+        assert!(one("https://example.com/a b").contains("invalid character ' ' at position 21"));
+        assert!(one("https://example.com/%zz").contains("invalid URL escape \"%zz\""));
+        // Go's url.Parse, which the registry runs first (review of #41)
+        assert!(
+            one("https://example.com/?q=100%").is_empty(),
+            "the query is never unescaped"
+        );
+        assert!(
+            one("https://example.com/#\u{1}").is_empty(),
+            "control bytes after # pass"
+        );
+        for bad in [
+            "https://example.com:abc/",
+            "https://example.com:80:80/",
+            "https://{host}/docs",
+            "https://exa%6dple.com",
+            "https://example.com/\u{1}",
+            "https://u^x@example.com",
+            "https://[::1",
+            "https://[example.com]/",
+            "https://[1.2.3.4]/",
+            "https://p[",
+            ":no-scheme",
+        ] {
+            assert!(
+                one(bad).starts_with("invalid websiteUrl:"),
+                "{bad}: {}",
+                one(bad)
+            );
+        }
+        assert!(one("https://[fe80::1%25en0]:8443/").is_empty());
+        assert!(one("https:%zz").contains("must include a host"));
+    }
+
+    #[test]
+    fn website_url_only_is_a_valid_install_option() {
+        // validators.go ValidateSubmission: missing-install-option
+        let base = r#"{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json","name":"io.github.you/widget","version":"0.3.0""#;
+        let r = check_server_json(&format!(
+            r#"{base},"websiteUrl":"https://example.com/setup"}}"#
+        ));
+        assert!(!r.failed(), "{}", r.render("site only"));
+        assert!(r.render("t").contains("websiteUrl only"));
+        let r = check_server_json(&format!("{base}}}"));
+        assert!(r.failed());
+        assert!(
+            r.render("t")
+                .contains("provide a package, a remote endpoint, or a websiteUrl")
+        );
+        let r = check_server_json(&format!(r#"{base},"websiteUrl":"https:example.com"}}"#));
+        assert!(r.render("t").contains("websiteUrl: must include a host"));
+        assert!(r.failed());
     }
 
     #[test]
