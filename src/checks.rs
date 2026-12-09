@@ -215,6 +215,13 @@ pub fn check_server_json(text: &str) -> Report {
         }
     }
 
+    // websiteUrl: validators.go validateWebsiteURL (absolute, https, a host, no
+    // characters that break an href). Empty is allowed: the field is optional.
+    let website = v.get("websiteUrl").and_then(Value::as_str).unwrap_or("");
+    for why in website_url_problems(website) {
+        r.push(Status::Fail, format!("websiteUrl: {why}"));
+    }
+
     // remote_url.go isn't ported: say so for each remote, so "no failures" is
     // never read as "the remotes are fine". The URL isn't printed (it can carry
     // a credential).
@@ -230,6 +237,8 @@ pub fn check_server_json(text: &str) -> Report {
 
     let packages = v.get("packages").and_then(Value::as_array);
     let Some(packages) = packages.filter(|p| !p.is_empty()) else {
+        // validators.go ValidateSubmission: a package, a remote endpoint, or a
+        // websiteUrl with setup information ("missing-install-option").
         if v.get("remotes")
             .and_then(Value::as_array)
             .is_some_and(|a| !a.is_empty())
@@ -238,10 +247,15 @@ pub fn check_server_json(text: &str) -> Report {
                 Status::Info,
                 "no packages, remotes only: nothing for the cargo checks",
             );
+        } else if !website.is_empty() {
+            r.push(
+                Status::Info,
+                "no packages or remotes, websiteUrl only: the registry accepts it as setup information; nothing for the cargo checks",
+            );
         } else {
             r.push(
                 Status::Fail,
-                "no \"packages\" (and no \"remotes\"): nothing to list",
+                "no \"packages\", \"remotes\" or \"websiteUrl\": provide a package, a remote endpoint, or a websiteUrl with setup information",
             );
         }
         return r;
@@ -418,6 +432,66 @@ const PLACEHOLDERS: [&str; 5] = [
     "YOUR_USERNAME",
     "YOUR_API_KEY",
 ];
+
+/// validators.go validateWebsiteURL, read the way Go's net/url reads it: a URL
+/// with a scheme is absolute, and only `//` after the scheme gives it a host, so
+/// `https:example.com` parses with no host (the registry's "website-url-missing-host").
+fn website_url_problems(u: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if u.is_empty() {
+        return out;
+    }
+    if let Some(at) = bad_percent_escape(u) {
+        out.push(format!(
+            "invalid websiteUrl: invalid URL escape at position {at}"
+        ));
+        return out;
+    }
+    let scheme = u.split_once(':').map(|(s, _)| s).filter(|s| {
+        let mut c = s.chars();
+        c.next().is_some_and(|f| f.is_ascii_alphabetic())
+            && c.all(|ch| ch.is_ascii_alphanumeric() || "+-.".contains(ch))
+    });
+    match scheme {
+        None => out.push(format!("must be absolute (include scheme): {u}")),
+        Some(sc) if !sc.eq_ignore_ascii_case("https") => {
+            out.push(format!("must use https scheme: {u}"))
+        }
+        Some(sc) => {
+            let rest = &u[sc.len() + 1..];
+            let host = rest.strip_prefix("//").map_or("", |a| {
+                let auth = a.split(['/', '?', '#']).next().unwrap_or("");
+                let h = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+                if h.starts_with('[') {
+                    h.split(']').next().unwrap_or("").trim_start_matches('[')
+                } else {
+                    h.split(':').next().unwrap_or("")
+                }
+            });
+            if host.is_empty() {
+                out.push("must include a host".to_string());
+            }
+        }
+    }
+    if let Some(i) = u.find(['"', '\'', '<', '>', ' ', '\t', '\n', '\r']) {
+        let ch = u[i..].chars().next().unwrap_or(' ');
+        out.push(format!(
+            "contains an invalid character {ch:?} at position {i}: {u}"
+        ));
+    }
+    out
+}
+
+/// The byte position of a `%` not followed by two hex digits (Go's url.Parse
+/// rejects it), if there is one.
+fn bad_percent_escape(u: &str) -> Option<usize> {
+    let b = u.as_bytes();
+    (0..b.len()).find(|&i| {
+        b[i] == b'%'
+            && !(b.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                && b.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
+    })
+}
 
 fn placeholder_message(ph: &str) -> String {
     format!("still has the mcp-publisher init placeholder {ph:?}: replace it with your own value")
@@ -895,10 +969,13 @@ fn urlencode(s: &str) -> String {
 /// authentication page puts it: interactive `login github` can't see org
 /// memberships (registry #1468), so use GitHub Actions OIDC or a token that can.
 /// OIDC grants `io.github.<repository_owner>/*` (registry github_oidc.go).
+/// A --token must be a personal access token, ghp_ or github_pat_ (github_at.go
+/// checkToken); other tokens are refused unless they came from `login github`.
 const ORG_PUBLISH_PATHS: &str = "`mcp-publisher login github` can't publish to org namespaces yet (registry #1468). \
 As an Owner of the organization, publish from GitHub Actions (`mcp-publisher login github-oidc`), \
-or with a token: `mcp-publisher login github --token <TOKEN>` (classic token: read:org; \
-fine-grained: Organization > Members > Read-only). \
+or with a personal access token: `mcp-publisher login github --token <TOKEN>` (classic, ghp_…: read:org; \
+fine-grained, github_pat_…: Organization > Members > Read-only). \
+The registry refuses other tokens, such as the gho_ one `gh auth token` prints. \
 https://modelcontextprotocol.io/registry/authentication";
 
 fn org_namespace_warning(owner: &str) -> String {
@@ -949,6 +1026,9 @@ mod tests {
         assert!(w.contains("`mcp-publisher login github --token <TOKEN>`"));
         assert!(w.contains("read:org"));
         assert!(w.contains("Members > Read-only"));
+        // github_at.go checkToken: personal access tokens only
+        assert!(w.contains("ghp_") && w.contains("github_pat_"));
+        assert!(w.contains("refuses other tokens") && w.contains("`gh auth token`"));
         assert!(w.contains("https://modelcontextprotocol.io/registry/authentication"));
         // the string continuation keeps single spaces between sentences
         assert!(!w.contains("  "), "{w}");
@@ -973,6 +1053,48 @@ mod tests {
         let r = check_server_json(GOOD);
         assert!(!r.failed(), "{}", r.render("good"));
         assert!(!statuses(&r).contains(&Status::Warn));
+    }
+
+    #[test]
+    fn website_url_follows_the_registry() {
+        // validators.go validateWebsiteURL, including website-url-missing-host
+        for ok in [
+            "",
+            "https://example.com",
+            "https://example.com/docs?x=1#y",
+            "https://u@[::1]:8443/p",
+            "HTTPS://Example.com",
+        ] {
+            assert!(website_url_problems(ok).is_empty(), "{ok}");
+        }
+        let one = |u: &str| website_url_problems(u).join(" | ");
+        assert!(one("https:example.com").contains("must include a host"));
+        assert!(one("https:///path").contains("must include a host"));
+        assert!(one("https://:443/").contains("must include a host"));
+        assert!(one("http://example.com").contains("must use https scheme"));
+        assert!(one("example.com/docs").contains("must be absolute"));
+        assert!(one("https://example.com/a b").contains("invalid character ' ' at position 21"));
+        assert!(one("https://example.com/%zz").contains("invalid URL escape at position 20"));
+    }
+
+    #[test]
+    fn website_url_only_is_a_valid_install_option() {
+        // validators.go ValidateSubmission: missing-install-option
+        let base = r#"{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json","name":"io.github.you/widget","version":"0.3.0""#;
+        let r = check_server_json(&format!(
+            r#"{base},"websiteUrl":"https://example.com/setup"}}"#
+        ));
+        assert!(!r.failed(), "{}", r.render("site only"));
+        assert!(r.render("t").contains("websiteUrl only"));
+        let r = check_server_json(&format!("{base}}}"));
+        assert!(r.failed());
+        assert!(
+            r.render("t")
+                .contains("provide a package, a remote endpoint, or a websiteUrl")
+        );
+        let r = check_server_json(&format!(r#"{base},"websiteUrl":"https:example.com"}}"#));
+        assert!(r.render("t").contains("websiteUrl: must include a host"));
+        assert!(r.failed());
     }
 
     #[test]
