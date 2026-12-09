@@ -4,9 +4,9 @@
 
 Back in step with the registry's `main` at `5e7f5d0` (was `0a04a16`).
 
-- **websiteUrl** (`validators.go`): checked as the registry checks it: absolute, `https`, a host (`https:example.com` has none, the registry's new `website-url-missing-host`), and none of `" ' < >`, spaces or line breaks.
-- **A server with only a websiteUrl** is no longer a failure: the registry now accepts a package, a remote endpoint, or a websiteUrl with setup information (`ValidateSubmission`, `missing-install-option`). With none of the three, the failure says so in the registry's words.
-- **Tokens** (`auth/github_at.go`): the registry now refuses any `--token` that isn't a personal access token (`ghp_…` or `github_pat_…`), such as the `gho_` token `gh auth token` prints. The organization guidance says so.
+- **websiteUrl** (`validators.go`): checked as the registry checks it, including the parts of Go's `url.Parse` it relies on (escapes in host, userinfo, path and fragment but not the query; ports; host and userinfo characters; control characters; bracketed IPv6), then absolute, `https`, a host (`https:example.com` has none, the registry's new `website-url-missing-host`), and none of `" ' < >`, spaces or line breaks. A websiteUrl that isn't a string fails. Compared with Go's own `url.Parse` on 141,928 URLs: the same verdict on every one.
+- **A package, a remote or a websiteUrl** (`ValidateSubmission`, `missing-install-option`): the registry now requires one of the three. A server with only a valid websiteUrl passes; with none of them, the failure says so in the registry's words.
+- **Tokens** (`auth/github_at.go`): the registry now accepts a `--token` only if it's a personal access token (`ghp_…` or `github_pat_…`) or came from `mcp-publisher login github`. Others, such as the `gho_` token `gh auth token` prints, are refused. The organization guidance says so.
 - Dependencies: `serde_json` 1.0.157, for RUSTSEC-2026-0649 and -0650 (#40).
 
 ## 0.2.5 (2026-12-02)
