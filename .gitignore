@@ -1,3 +1,4 @@
 /target
 # mcp-publisher login writes OAuth credentials here
 .mcpregistry_*
+.DS_Store
