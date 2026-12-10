@@ -4437,7 +4437,7 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- rust-mcp-preflight 0.2.5 (https://github.com/Wolfe-Jam/rust-mcp-preflight)
+- rust-mcp-preflight 0.3.0 (https://github.com/Wolfe-Jam/rust-mcp-preflight)
 
 ~~~~text
 MIT License
@@ -4537,15 +4537,15 @@ Used by:
 - lazy_static 1.5.1 (https://github.com/rust-lang-nursery/lazy-static.rs)
 - once_cell 1.21.4 (https://github.com/matklad/once_cell)
 - pastey 0.2.3 (https://github.com/as1100k/pastey)
-- pin-project-lite 0.2.17 (https://github.com/taiki-e/pin-project-lite)
+- pin-project-lite 0.2.19 (https://github.com/taiki-e/pin-project-lite)
 - portable-atomic 1.15.0 (https://github.com/taiki-e/portable-atomic)
 - proc-macro2 1.0.107 (https://github.com/dtolnay/proc-macro2)
 - quote 1.0.47 (https://github.com/dtolnay/quote)
 - ref-cast-impl 1.0.27 (https://github.com/dtolnay/ref-cast)
 - ref-cast 1.0.27 (https://github.com/dtolnay/ref-cast)
-- serde 1.0.229 (https://github.com/serde-rs/serde)
-- serde_core 1.0.229 (https://github.com/serde-rs/serde)
-- serde_derive 1.0.229 (https://github.com/serde-rs/serde)
+- serde 1.0.230 (https://github.com/serde-rs/serde)
+- serde_core 1.0.230 (https://github.com/serde-rs/serde)
+- serde_derive 1.0.230 (https://github.com/serde-rs/serde)
 - serde_derive_internals 0.30.0 (https://github.com/serde-rs/serde)
 - serde_json 1.0.157 (https://github.com/serde-rs/json)
 - syn 2.0.119 (https://github.com/dtolnay/syn)

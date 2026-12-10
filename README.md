@@ -10,7 +10,7 @@ Check an MCP Registry listing **before** you publish it.
 `mcp-publisher validate` checks the shape of `server.json`. It doesn't check that the registry will accept your package: that only happens at `mcp-publisher publish`, after the crate version is already on crates.io and can't be changed. Rust MCP Preflight runs those checks first.
 
 - **The README line.** Fetches the README crates.io serves for the exact crate version and looks for `mcp-name: <your server name>`, matched the way the registry matches it (ported from the registry's own validator, [`internal/validators/registries/cargo.go`](https://github.com/modelcontextprotocol/registry/blob/main/internal/validators/registries/cargo.go); a weekly job compares every registry file Preflight ports with the registry's latest and flags any change). Catches the line hidden in an HTML comment (crates.io strips comments), the line glued to the next word, and a near miss such as the wrong case.
-- **server.json.** The rules `mcp-publisher publish` applies: `$schema`, the server name, and a `websiteUrl` the registry accepts, a package, remote or websiteUrl to install from, and for every package exact versions (no `latest`, no ranges), the transport, no spaces in the identifier and no `.` or `..` as identifier or version, at most 16 distinct packages, and the registry's size limits (128 KiB for the file, 4 KiB for any one string and for the publisher `_meta`). For cargo packages also the crate version, no `fileSha256` and `registryBaseUrl`. Plus warnings for `runtimeHint`, mismatched versions, and placeholders left over from `mcp-publisher init`.
+- **server.json.** The rules `mcp-publisher publish` applies: `$schema` (a URL naming a schema version the registry has), the server name, and a `websiteUrl` the registry accepts, a package, remote or websiteUrl to install from, and for every package exact versions (no `latest`, no ranges), the transport (its URL parsed as the registry parses it), no spaces in the identifier and no `.` or `..` as identifier or version, at most 16 distinct packages, and the registry's size limits (128 KiB for the file, 4 KiB for any one string and for the publisher `_meta`). For cargo packages also the crate version, no `fileSha256` and `registryBaseUrl`. Plus warnings for `runtimeHint`, mismatched versions, and placeholders left over from `mcp-publisher init` (a failure in a package identifier, which the registry would look up and not find).
 - **The server name.** The rules publish applies, whether it's already listed, and which login its namespace needs (including GitHub organizations, which `login github` can't publish to yet, and the two ways that work: GitHub Actions OIDC or a personal access token).
 - **The namespace login** (new in 0.2.0). For a domain namespace (`com.example/...`), whether a public key is published where `mcp-publisher login dns` or `login http` will look, and whether the registry would accept it: the `v=MCPv1; k=...; p=...` record as a TXT record at the apex of the domain (or a parent domain: DNS covers subdomains) or at `https://<domain>/.well-known/mcp-registry-auth` (that exact domain, public addresses only, no redirects, at most 4096 bytes). Ed25519 and ECDSA P-384 keys are checked the way the registry checks them, and a record left under `_mcp-auth.` or `_mcp-registry.` is named. Ported from the registry's [`internal/api/handlers/v0/auth`](https://github.com/modelcontextprotocol/registry/tree/main/internal/api/handlers/v0/auth) (`common.go`, `dns.go`, `http.go`). It checks the published key, not your private key, so it prints each key's fingerprint to compare when a signature doesn't verify. Several records at once, as while changing keys, count as the registry counts them: any valid key will do. A temporary failure fetching the HTTP key is tried once more, as the registry does.
 
@@ -37,7 +37,7 @@ Or download the binary for your platform from the [release assets](https://githu
 From 0.2.1, each archive also holds `THIRD-PARTY-LICENSES.md` (the licence notices of every crate built in) and comes with a signed build provenance attestation. To check that a download was built by this repository's release workflow from its tag:
 
 ```sh
-gh attestation verify <file> --repo Wolfe-Jam/rust-mcp-preflight --source-ref refs/tags/v0.2.5 --signer-workflow Wolfe-Jam/rust-mcp-preflight/.github/workflows/release.yml
+gh attestation verify <file> --repo Wolfe-Jam/rust-mcp-preflight --source-ref refs/tags/v0.3.0 --signer-workflow Wolfe-Jam/rust-mcp-preflight/.github/workflows/release.yml
 ```
 
 ## Use it from a terminal or CI
@@ -52,9 +52,9 @@ It prints one line per check. It exits 0 when ready, 1 if anything fails, and 2 
 Preflight: server.json
   PASS  name "io.github.VoidNullable/lific" is a valid server name
   PASS  packages[0]: cargo crate "lific"
-  WARN  VoidNullable is a GitHub organization. `mcp-publisher login github` can't publish to org namespaces yet (registry #1468). As an Owner of the organization, publish from GitHub Actions (`mcp-publisher login github-oidc`), or with a token: ...
-  INFO  already listed: latest 2.11.1 (active). Your next publish needs a new version number
-  PASS  README of lific 2.11.1 on crates.io contains `mcp-name: io.github.VoidNullable/lific`
+  WARN  VoidNullable is a GitHub organization. `mcp-publisher login github` can't publish to org namespaces yet (registry #1468). As an Owner of the organization, publish from GitHub Actions (`mcp-publisher login github-oidc`), or with a personal access token: ...
+  INFO  already listed: latest 3.0.2 (active). Your next publish needs a new version number
+  PASS  README of lific 3.0.2 on crates.io contains `mcp-name: io.github.VoidNullable/lific`
 
 Ready: no failures, 1 warning(s).
 ```
@@ -66,7 +66,7 @@ The README check reads the crate version from crates.io, so run Preflight in you
 ```yaml
 - uses: taiki-e/install-action@v2
   with:
-    tool: rust-mcp-preflight@0.2.5
+    tool: rust-mcp-preflight@0.3.0
 - run: rust-mcp-preflight server.json
 ```
 
