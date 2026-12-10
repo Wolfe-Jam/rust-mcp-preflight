@@ -16,6 +16,7 @@ internal/validators/registries/cargo.go           src/checks.rs  (the README che
 internal/validators/registries/mcpname.go         src/token.rs   (the mcp-name match)
 internal/validators/validators.go                 src/token.rs, src/checks.rs, src/submission.rs  (name, version, package and transport rules, websiteUrl, install option, write preflight)
 internal/validators/schema.go                     src/checks.rs  ($schema: required, version readable)
+internal/validators/schemas                       src/checks.rs  (SCHEMA_VERSIONS: the schema versions the registry ships)
 internal/validators/utils.go                      src/checks.rs  (templated URLs)
 internal/validators/submission_size.go            src/submission.rs  (size limits)
 internal/validators/package.go                    src/submission.rs  (dot segments, ownership-check cap)
