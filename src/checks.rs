@@ -170,9 +170,24 @@ pub fn check_server_json(text: &str) -> Report {
     if name.starts_with(EXAMPLE_NAMESPACE) {
         r.push(Status::Fail, placeholder_message(EXAMPLE_NAMESPACE));
     }
-    // The other placeholders are text the registry accepts (a header
-    // description saying "Bearer YOUR_API_KEY" is often meant), so they warn.
-    for ph in placeholders_in(text) {
+    // A placeholder in a package identifier fails: the registry looks the
+    // package up at publish and won't find it.
+    let mut rest = v.clone();
+    if let Some(pkgs) = rest.get_mut("packages").and_then(Value::as_array_mut) {
+        for (i, p) in pkgs.iter_mut().enumerate() {
+            if let Some(id) = p.get("identifier").and_then(Value::as_str) {
+                for ph in placeholders_in(id) {
+                    r.push(Status::Fail, identifier_placeholder_message(i, ph));
+                }
+            }
+            if let Some(o) = p.as_object_mut() {
+                o.remove("identifier");
+            }
+        }
+    }
+    // Anywhere else it's text the registry accepts (a header description
+    // saying "Bearer YOUR_API_KEY" is often meant), so it warns.
+    for ph in placeholders_in(&rest.to_string()) {
         r.push(Status::Warn, placeholder_warning(ph));
     }
 
@@ -443,6 +458,12 @@ const PLACEHOLDERS: [&str; 5] = [
     "YOUR_USERNAME",
     "YOUR_API_KEY",
 ];
+
+fn identifier_placeholder_message(i: usize, ph: &str) -> String {
+    format!(
+        "packages[{i}].identifier still has the mcp-publisher init placeholder {ph:?}: replace it with your package's name (the registry looks it up at publish and won't find it)"
+    )
+}
 
 fn placeholder_warning(ph: &str) -> String {
     format!(
@@ -1334,8 +1355,8 @@ mod tests {
 
     #[test]
     fn placeholder_text_warns_and_does_not_fail() {
-        // 42 live listings say "Bearer YOUR_API_KEY" in a header description;
-        // the registry accepted them all, so it's a warning, not a failure.
+        // The registry accepts placeholder text outside a package identifier
+        // (live listings say "Bearer YOUR_API_KEY"), so it's a warning.
         let r = check_server_json(&GOOD.replace(
             "A Rust MCP server for widgets",
             "Send Bearer YOUR_API_KEY for higher limits",
@@ -1348,6 +1369,42 @@ mod tests {
             "{}",
             r.render("t")
         );
+    }
+
+    #[test]
+    fn placeholder_in_an_env_var_name_warns() {
+        let r = check_server_json(&GOOD.replace(
+            "\"transport\"",
+            "\"environmentVariables\": [{\"name\": \"YOUR_API_KEY\"}], \"transport\"",
+        ));
+        assert!(!r.failed(), "{}", r.render("t"));
+        assert!(
+            r.lines
+                .iter()
+                .any(|(s, m)| *s == Status::Warn && m.contains("\"YOUR_API_KEY\""))
+        );
+    }
+
+    #[test]
+    fn placeholder_in_a_package_identifier_fails() {
+        // What init writes for a non-GitHub name with no package.json: npm
+        // has no such package, so the registry rejects it at publish.
+        let r = check_server_json(
+            r#"{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+          "name":"io.github.you/widget","description":"Widgets","version":"1.0.0",
+          "packages":[{"registryType":"npm","identifier":"@your-org/your-package","version":"1.0.0",
+          "transport":{"type":"stdio"}}]}"#,
+        );
+        assert!(r.failed(), "{}", r.render("t"));
+        assert!(
+            r.lines.iter().any(|(s, m)| *s == Status::Fail
+                && m.starts_with("packages[0].identifier")
+                && m.contains("\"@your-org/your-package\"")),
+            "{}",
+            r.render("t")
+        );
+        // Reported once, as the failure, not again as a warning.
+        assert_eq!(lines_containing(&r, "your-package"), 1, "{}", r.render("t"));
     }
 
     #[test]
