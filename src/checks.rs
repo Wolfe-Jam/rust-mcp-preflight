@@ -170,8 +170,10 @@ pub fn check_server_json(text: &str) -> Report {
     if name.starts_with(EXAMPLE_NAMESPACE) {
         r.push(Status::Fail, placeholder_message(EXAMPLE_NAMESPACE));
     }
+    // The other placeholders are text the registry accepts (a header
+    // description saying "Bearer YOUR_API_KEY" is often meant), so they warn.
     for ph in placeholders_in(text) {
-        r.push(Status::Fail, placeholder_message(ph));
+        r.push(Status::Warn, placeholder_warning(ph));
     }
 
     // As the registry's validateServerJSONSchema: required, and a URL it can
@@ -441,6 +443,12 @@ const PLACEHOLDERS: [&str; 5] = [
     "YOUR_USERNAME",
     "YOUR_API_KEY",
 ];
+
+fn placeholder_warning(ph: &str) -> String {
+    format!(
+        "contains the mcp-publisher init placeholder {ph:?}: if it's left over from init, replace it with your own value (the registry accepts it either way)"
+    )
+}
 
 fn placeholder_message(ph: &str) -> String {
     format!("still has the mcp-publisher init placeholder {ph:?}: replace it with your own value")
@@ -1322,6 +1330,24 @@ mod tests {
         );
         assert_eq!(lines_containing(&r, "placeholder"), 2, "{}", r.render("t"));
         assert_eq!(lines_containing(&r, "placeholder \"YOUR_USERNAME\""), 1);
+    }
+
+    #[test]
+    fn placeholder_text_warns_and_does_not_fail() {
+        // 42 live listings say "Bearer YOUR_API_KEY" in a header description;
+        // the registry accepted them all, so it's a warning, not a failure.
+        let r = check_server_json(&GOOD.replace(
+            "A Rust MCP server for widgets",
+            "Send Bearer YOUR_API_KEY for higher limits",
+        ));
+        assert!(!r.failed(), "{}", r.render("t"));
+        assert!(
+            r.lines
+                .iter()
+                .any(|(s, m)| *s == Status::Warn && m.contains("\"YOUR_API_KEY\"")),
+            "{}",
+            r.render("t")
+        );
     }
 
     #[test]
