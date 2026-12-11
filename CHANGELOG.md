@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-11)
 
-Back in step with the registry's `main` at `5e7f5d0` (was `0a04a16`).
+Checks websiteUrl the way the registry does, and requires a package, remote or websiteUrl, as the registry now does.
+
+Back in step with the registry's `main` at `5e7f5d0` (was `0a04a16`). A minor release because verdicts change: some websiteUrls that passed 0.2.5 now fail (the registry rejects them too), a server.json with only a websiteUrl now passes, init placeholder text outside a package identifier now warns instead of failing, and a `$schema` version the registry doesn't ship or a malformed transport URL now fails.
 
 - **websiteUrl** (`validators.go`): checked as the registry checks it, including the parts of Go's `url.Parse` it relies on (escapes in host, userinfo, path and fragment but not the query; ports; host and userinfo characters; control characters; bracketed IPv6), then absolute, `https`, a host (`https:example.com` has none, the registry's new `website-url-missing-host`), and none of `" ' < >`, spaces or line breaks. A websiteUrl that isn't a string fails. Compared with Go's own `url.Parse` on 141,928 URLs: the same verdict on every one.
 - **A package, a remote or a websiteUrl** (`ValidateSubmission`, `missing-install-option`): the registry now requires one of the three. A server with only a valid websiteUrl passes; with none of them, the failure says so in the registry's words.
@@ -10,7 +12,7 @@ Back in step with the registry's `main` at `5e7f5d0` (was `0a04a16`).
 - **Placeholders** (`checks.rs`): text that `mcp-publisher init` writes, such as `YOUR_API_KEY`, is now a WARN, not a FAIL, as the README has always said: the registry accepts it in descriptions, environment variable names and headers. In a package identifier (`@your-org/your-package`) it still fails, with the reason: the registry looks the package up at publish and won't find it. A name in the example namespace (`com.example/`) still fails.
 - **`$schema` version** (`schema.go` `loadSchemaByVersion`): the version in the URL must be one the registry ships (2025-07-09 to 2025-12-11 at this pin); `draft` or a future date now fails, as at publish. The weekly drift check now watches the registry's schema folder.
 - **Package transport URLs** (`utils.go` `IsValidURL`): parsed with the same port of Go's `url.Parse` as websiteUrl, not the `url` crate, so preflight and the registry agree on malformed URLs (`http:example.com`, a backslash, a bad `%` escape, a trailing newline) and on URLs Go accepts (a port above 65535, a dotted host such as `256.1.1.1`).
-- Dependencies: `serde_json` 1.0.157, for RUSTSEC-2026-0649 and -0650 (#40).
+- Dependencies: `serde_json` 1.0.157, for RUSTSEC-2026-0649 and -0650 (#40); `serde` 1.0.230 and `pin-project-lite` 0.2.19 (the locked versions were yanked).
 
 ## 0.2.5 (2026-12-02)
 
