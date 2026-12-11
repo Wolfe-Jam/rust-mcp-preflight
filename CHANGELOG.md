@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (2026-12-10)
+## 0.3.0 (2026-12-11)
 
 Checks websiteUrl the way the registry does, and requires a package, remote or websiteUrl, as the registry now does.
 
