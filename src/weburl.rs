@@ -36,6 +36,15 @@ pub fn website_url_problems(u: &str) -> Vec<String> {
     out
 }
 
+/// The registry's IsValidURL after its template stand-ins: Go's `url.Parse`
+/// succeeds, the scheme is http or https, and Host (port included) isn't empty.
+pub fn is_http_url_with_host(u: &str) -> bool {
+    match parse(u) {
+        Ok(p) => matches!(p.scheme.as_str(), "http" | "https") && !p.host.is_empty(),
+        Err(_) => false,
+    }
+}
+
 struct Parsed {
     scheme: String,
     /// The host as Go stores it: unescaped, port included, IPv6 in brackets.

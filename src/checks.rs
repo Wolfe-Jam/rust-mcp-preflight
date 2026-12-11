@@ -198,11 +198,22 @@ pub fn check_server_json(text: &str) -> Report {
             Status::Fail,
             "\"$schema\" is required: add the registry schema URL (https://static.modelcontextprotocol.io/schemas/<version>/server.schema.json)",
         ),
-        Some(url) if !schema_url_ok(url) => r.push(
-            Status::Fail,
-            format!("\"$schema\" {url:?} isn't a registry schema URL (…/schemas/<version>/server.schema.json)"),
-        ),
-        Some(_) => {}
+        Some(url) => match schema_version(url) {
+            None => r.push(
+                Status::Fail,
+                format!("\"$schema\" {url:?} isn't a registry schema URL (…/schemas/<version>/server.schema.json)"),
+            ),
+            // loadSchemaByVersion: the registry only accepts a version it ships.
+            Some(ver) if !SCHEMA_VERSIONS.contains(&ver) => r.push(
+                Status::Fail,
+                format!(
+                    "\"$schema\" names schema version {ver:?}, which the registry doesn't have (it has {}): use https://static.modelcontextprotocol.io/schemas/{}/server.schema.json",
+                    SCHEMA_VERSIONS.join(", "),
+                    SCHEMA_VERSIONS[SCHEMA_VERSIONS.len() - 1]
+                ),
+            ),
+            Some(_) => {}
+        },
     }
 
     // The registry's write preflight (validateWritePreflight): size limits on
@@ -909,24 +920,34 @@ fn is_valid_templated_url(raw: &str, available: &[String]) -> bool {
     }
     let test = PORT.replace_all(&test, ":8080$2");
     let test = VAR.replace_all(&test, "placeholder");
-    let Ok(u) = url::Url::parse(&test) else {
-        return false;
-    };
-    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none_or(str::is_empty) {
+    // url.Parse (Go's rules, from the websiteUrl port), then IsValidURL:
+    // an http(s) scheme and a non-empty Host.
+    if !crate::weburl::is_http_url_with_host(&test) {
         return false;
     }
     VAR.captures_iter(raw)
         .all(|c| available.iter().any(|a| a == &c[1]))
 }
 
-/// The registry's extractVersionFromSchemaURL: the URL must contain
-/// `/schemas/<version>/server.schema.json`.
-fn schema_url_ok(url: &str) -> bool {
+/// The schema versions the registry ships (`internal/validators/schemas/*.json`
+/// at the pin in .github/registry-port.txt), oldest first.
+const SCHEMA_VERSIONS: [&str; 6] = [
+    "2025-07-09",
+    "2025-09-16",
+    "2025-09-29",
+    "2025-10-11",
+    "2025-10-17",
+    "2025-12-11",
+];
+
+/// The registry's extractVersionFromSchemaURL: the version in the first
+/// `/schemas/<version>/server.schema.json`, or None.
+fn schema_version(url: &str) -> Option<&str> {
     use std::sync::LazyLock;
     static RE: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"(?-u)/schemas/([A-Za-z0-9_~.-]+)/server\.schema\.json").unwrap()
     });
-    RE.is_match(url)
+    RE.captures(url).map(|c| c.get(1).unwrap().as_str())
 }
 
 /// An exact crate version, as crates.io stores it: MAJOR.MINOR.PATCH, with an
@@ -1193,6 +1214,49 @@ mod tests {
         assert!(!fails(
             r#""transport":{"type":"streamable-http","url":"https://example.com/{TOKEN}"},"environmentVariables":[{"name":"TOKEN"}]"#
         ));
+    }
+
+    #[test]
+    fn transport_urls_parse_as_go_does() {
+        // Go's url.Parse (registry IsValidURL), not the url crate.
+        let fails = |u: &str| {
+            check_server_json(&with_pkg(&format!(
+                r#""transport":{{"type":"streamable-http","url":{}}}"#,
+                serde_json::to_string(u).unwrap()
+            )))
+            .failed()
+        };
+        for bad in [
+            "http:example.com",
+            "http://localhost\\mcp",
+            "http://example.com/%zz",
+            "https://example.com/mcp\n",
+            "https://example.com/mcp\t",
+        ] {
+            assert!(fails(bad), "{bad:?} should fail");
+        }
+        for ok in ["https://example.com:99999/mcp", "http://256.1.1.1/"] {
+            assert!(!fails(ok), "{ok:?} should pass");
+        }
+    }
+
+    #[test]
+    fn schema_version_must_be_one_the_registry_ships() {
+        let with = |ver: &str| {
+            check_server_json(&GOOD.replace("schemas/2025-12-11/", &format!("schemas/{ver}/")))
+        };
+        assert!(!with("2025-12-11").failed());
+        assert!(!with("2025-07-09").failed());
+        for missing in ["draft", "2099-01-01"] {
+            let r = with(missing);
+            assert!(r.failed(), "{missing}");
+            assert_eq!(
+                lines_containing(&r, "which the registry doesn't have"),
+                1,
+                "{}",
+                r.render("t")
+            );
+        }
     }
 
     #[test]
