@@ -4437,7 +4437,7 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- rust-mcp-preflight 0.3.0 (https://github.com/Wolfe-Jam/rust-mcp-preflight)
+- rust-mcp-preflight 0.4.0 (https://github.com/Wolfe-Jam/rust-mcp-preflight)
 
 ~~~~text
 MIT License

@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-29)
 
-Back in step with the registry's `main` at `8fecd35` (was `58bd856`).
+Checks a GitHub account's name the way the registry does: exact capitals for a new server name, and room for a renamed account's listed ones.
+
+Back in step with the registry's `main` at `8fecd35` (was `58bd856`). A minor release because verdicts change: a new name with the wrong capitals now fails (the registry refuses it too), and a listed name whose GitHub account is gone now warns instead of failing.
 
 - **Renamed GitHub accounts** (`github_namespace.go`): since registry v1.8.47, the owner of a renamed account can publish new versions of an exact name that's already listed, once the registry has matched the account's ID. `check_name` failed those names because GitHub no longer has the old account; it now warns and says to log in again. A name that isn't listed still fails, and so does one whose listing couldn't be checked.
 - **Capitals in the account name** (`jwt.go`): the registry matches them exactly, GitHub's lookup doesn't. `io.github.wolfe-jam/...` for the account `Wolfe-Jam` raised nothing; a new name now fails, with the right spelling, and a listed one warns.
