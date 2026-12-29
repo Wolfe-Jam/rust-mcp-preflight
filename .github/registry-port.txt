@@ -5,10 +5,11 @@
 # the change, update the port if it needs it, then move the commit here
 # (the full 40-character SHA: GitHub fetches only those).
 
-commit 58bd856d19abef0dee5322dfafbeff9395b0e229
+commit 8fecd353045e330f087fce19e4e202a3a6766d41
 
 # Not ported, on purpose: internal/validators/remote_url.go (Preflight doesn't
-# check remotes: no DNS lookups of remote hosts) and the OSV malware check in
+# check remotes: no DNS lookups of remote hosts, no limits on what a remote's
+# {variables} expand to) and the OSV malware check in
 # validators.go (a live lookup whose effect depends on the registry's config).
 
 # path                                            ported in
@@ -25,6 +26,7 @@ internal/api/handlers/v0/auth/dns.go              src/auth.rs    (TXT lookup, wr
 internal/api/handlers/v0/auth/http.go             src/auth.rs    (the .well-known fetch)
 internal/api/handlers/v0/auth/github_oidc.go      src/checks.rs  (the org guidance: what OIDC grants)
 internal/api/handlers/v0/auth/github_at.go        src/checks.rs  (the org guidance: Owners only, token scopes)
+internal/api/handlers/v0/github_namespace.go      src/checks.rs  (a renamed account keeps its listed names)
 internal/auth/jwt.go                              src/auth.rs    (which names a login covers)
 cmd/publisher/auth/github-at.go                   src/checks.rs  (the org guidance: login github and orgs)
 cmd/publisher/commands/init.go                    src/checks.rs  (the init placeholders, the npm entry)
