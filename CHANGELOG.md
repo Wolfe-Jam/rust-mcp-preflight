@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Back in step with the registry's `main` at `8fecd35` (was `58bd856`).
+
+- **Renamed GitHub accounts** (`github_namespace.go`): since registry v1.8.47, the owner of a renamed account can publish new versions of an exact name that's already listed, once the registry has matched the account's ID. `check_name` failed those names because GitHub no longer has the old account; it now warns and says to log in again. A name that isn't listed still fails, and so does one whose listing couldn't be checked.
+- **Capitals in the account name** (`jwt.go`): the registry matches them exactly, GitHub's lookup doesn't. `io.github.wolfe-jam/...` for the account `Wolfe-Jam` raised nothing; a new name now fails, with the right spelling, and a listed one warns.
+- **Withdrawn listings** count as listed: the registry still holds their name and versions.
+- The registry's other changes need nothing here: logins now carry the account's ID, and new limits on how many URLs a remote's `{variables}` expand to are part of the remote checks, which Preflight doesn't do and says so.
+
 ## 0.3.0 (2026-12-11)
 
 Checks websiteUrl the way the registry does, and requires a package, remote or websiteUrl, as the registry now does.

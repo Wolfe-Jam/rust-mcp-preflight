@@ -680,9 +680,11 @@ pub async fn check_name(server_name: &str) -> Report {
     }
     let (ns, _) = server_name.split_once('/').unwrap_or_default();
     let http = client();
+    let listing = find_listing(&http, server_name).await;
 
     if let Some(owner) = ns.strip_prefix("io.github.") {
         let url = format!("https://api.github.com/users/{}", urlencode(owner));
+        let mut login = None;
         let kind = match http
             .get(&url)
             .header("Accept", "application/vnd.github+json")
@@ -690,17 +692,22 @@ pub async fn check_name(server_name: &str) -> Report {
             .await
         {
             Ok(resp) if resp.status().as_u16() == 404 => Some("missing".to_string()),
-            Ok(resp) if resp.status().is_success() => resp
-                .json::<Value>()
-                .await
-                .ok()
-                .and_then(|v| v["type"].as_str().map(String::from))
-                .or(Some("unchecked no account type in the reply".to_string())),
+            Ok(resp) if resp.status().is_success() => {
+                let v = resp.json::<Value>().await.unwrap_or_default();
+                login = v["login"].as_str().map(String::from);
+                v["type"]
+                    .as_str()
+                    .map(String::from)
+                    .or(Some("unchecked no account type in the reply".to_string()))
+            }
             Ok(resp) => Some(format!("unchecked {}", resp.status().as_u16())),
             Err(_) => Some("unchecked no connection".to_string()),
         };
         match kind.as_deref() {
-            Some("missing") => r.push(Status::Fail, format!("no GitHub account or organization named {owner}")),
+            Some("missing") => {
+                let (status, msg) = owner_mismatch(owner, None, server_name, &listing);
+                r.push(status, msg);
+            }
             Some("Organization") => r.push(Status::Warn, org_namespace_warning(owner)),
             Some(k) if k.starts_with("unchecked") => r.push(
                 Status::Warn,
@@ -712,14 +719,23 @@ pub async fn check_name(server_name: &str) -> Report {
             ),
             _ => r.push(
                 Status::Info,
-                format!("namespace io.github.{owner}: publish with `mcp-publisher login github` as {owner}"),
+                format!(
+                    "namespace io.github.{owner}: publish with `mcp-publisher login github` as {}",
+                    login.as_deref().unwrap_or(owner)
+                ),
             ),
+        }
+        // GitHub finds an account whatever the capitals; the registry's grant
+        // match is case-sensitive (jwt.go isResourceMatch).
+        if let Some(current) = login.as_deref().filter(|l| *l != owner) {
+            let (status, msg) = owner_mismatch(owner, Some(current), server_name, &listing);
+            r.push(status, msg);
         }
     } else {
         crate::auth::check_namespace_login(ns, &mut r).await;
     }
 
-    match find_listing(&http, server_name).await {
+    match listing {
         Ok(Some(s)) => {
             let ver = s["server"]["version"].as_str().unwrap_or("?");
             let st = s["_meta"]["io.modelcontextprotocol.registry/official"]["status"]
@@ -783,12 +799,13 @@ const SEARCH_MAX_PAGES: usize = 20;
 
 /// The latest listing with exactly this name. Search matches substrings, so
 /// io.github.you/widget also returns widget-pro: follow nextCursor until the
-/// exact name turns up or the results end.
+/// exact name turns up or the results end. Withdrawn (deleted) listings count:
+/// the registry still holds their name and versions.
 async fn find_listing(http: &reqwest::Client, server_name: &str) -> Result<Option<Value>, String> {
     let mut cursor: Option<String> = None;
     for _ in 0..SEARCH_MAX_PAGES {
         let mut url = format!(
-            "{REGISTRY}/v0.1/servers?search={}&version=latest&limit=100",
+            "{REGISTRY}/v0.1/servers?search={}&version=latest&limit=100&include_deleted=true",
             urlencode(server_name)
         );
         if let Some(c) = &cursor {
@@ -977,6 +994,48 @@ fine-grained, github_pat_…: Organization > Members > Read-only). \
 Other tokens are refused unless they came from `mcp-publisher login github`, so the gho_ one `gh auth token` prints won't work. \
 https://modelcontextprotocol.io/registry/authentication";
 
+/// What it means that `owner` isn't a GitHub account's current name: there's no
+/// such account (`current` is None), or it's spelled with other capitals. A new
+/// name needs the current spelling. An existing one can still be published: the
+/// registry matches the account's ID and accepts that exact name (registry
+/// github_namespace.go, publisherContext). Only the registry holds the ID, so
+/// this can't pass it.
+fn owner_mismatch(
+    owner: &str,
+    current: Option<&str>,
+    server_name: &str,
+    listing: &Result<Option<Value>, String>,
+) -> (Status, String) {
+    let problem = match current {
+        None => format!("no GitHub account or organization named {owner}"),
+        Some(c) => format!("GitHub spells this account {c}, not {owner}"),
+    };
+    let needs = match current {
+        None => "the account's current name".to_string(),
+        Some(c) => format!("io.github.{c}/, capitals included"),
+    };
+    match listing {
+        Ok(None) => (
+            Status::Fail,
+            format!("{problem}. A new server name needs {needs}"),
+        ),
+        Ok(Some(_)) => (
+            Status::Warn,
+            format!(
+                "{problem}, but {server_name} is already listed. If it's the same account, log in again as it is now: \
+                 the registry can accept new versions of this exact name once it has matched the account's ID. \
+                 A new server name needs {needs}"
+            ),
+        ),
+        Err(_) => (
+            Status::Fail,
+            format!(
+                "{problem}, and couldn't check whether {server_name} is already listed. Only a listed name can still be published, so run it again"
+            ),
+        ),
+    }
+}
+
 fn org_namespace_warning(owner: &str) -> String {
     format!("{owner} is a GitHub organization. {ORG_PUBLISH_PATHS}")
 }
@@ -1013,6 +1072,44 @@ mod tests {
                 msg(status, Some(410)),
                 format!("c 1.0.0 not found on crates.io (README {status}, version lookup 410)")
             );
+        }
+    }
+
+    #[test]
+    fn a_missing_or_misspelled_github_account_fails_a_new_name_only() {
+        for (owner, current, problem, needs) in [
+            (
+                "old-login",
+                None,
+                "no GitHub account or organization named old-login",
+                "needs the account's current name",
+            ),
+            (
+                "wolfe-jam",
+                Some("Wolfe-Jam"),
+                "GitHub spells this account Wolfe-Jam, not wolfe-jam",
+                "needs io.github.Wolfe-Jam/, capitals included",
+            ),
+        ] {
+            let name = format!("io.github.{owner}/widget");
+            let line = |listing| owner_mismatch(owner, current, &name, &listing);
+
+            let (status, msg) = line(Ok(None));
+            assert_eq!(status, Status::Fail);
+            assert!(msg.starts_with(problem) && msg.ends_with(needs), "{msg}");
+
+            // Already listed: the registry can still accept this exact name.
+            let (status, msg) = line(Ok(Some(serde_json::json!({}))));
+            assert_eq!(status, Status::Warn);
+            assert!(msg.starts_with(problem) && msg.ends_with(needs), "{msg}");
+            assert!(msg.contains(&format!("{name} is already listed")));
+            assert!(msg.contains("once it has matched the account's ID"));
+            assert!(!msg.contains("  "), "{msg}");
+
+            // Listing unknown: not checked is never a pass.
+            let (status, msg) = line(Err("timeout".into()));
+            assert_eq!(status, Status::Fail);
+            assert!(msg.starts_with(problem) && msg.contains("couldn't check whether"));
         }
     }
 
