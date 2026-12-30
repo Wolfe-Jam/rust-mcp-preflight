@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (2026-12-29)
+## 0.4.0 (2026-12-30)
 
 Checks a GitHub account's name the way the registry does: exact capitals for a new server name, and room for a renamed account's listed ones.
 
