@@ -22,4 +22,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --test live -- --include-ignored
+      # --show-output: a test that couldn't check its rule says SKIPPED in the log.
+      - run: cargo test --locked --test live -- --include-ignored --show-output

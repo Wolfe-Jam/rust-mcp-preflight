@@ -232,6 +232,30 @@ fn a_domain_namespace_with_a_dns_key_passes() {
     );
 }
 
+/// `check_name` for an io.github name whose account rule a test checks.
+/// A rate-limited GitHub lookup or an unanswered registry search says
+/// "couldn't check"; this asks again, up to twice. Still unanswered: returns
+/// None and prints why, so a passing run shows the rule wasn't checked
+/// (the Live workflow runs with `--show-output`).
+fn check_account(server_name: &str, test: &str) -> Option<(bool, String)> {
+    let mut result = tool("check_name", json!({ "server_name": server_name }));
+    for _ in 0..2 {
+        if !result.1.contains("couldn't check") {
+            return Some(result);
+        }
+        std::thread::sleep(Duration::from_secs(10));
+        result = tool("check_name", json!({ "server_name": server_name }));
+    }
+    if result.1.contains("couldn't check") {
+        println!(
+            "SKIPPED {test}: GitHub or the registry didn't answer after 3 tries\n{}",
+            result.1
+        );
+        return None;
+    }
+    Some(result)
+}
+
 #[test]
 #[ignore = "live: GitHub users API"]
 fn an_org_namespace_names_both_ways_to_publish() {
@@ -259,16 +283,19 @@ fn an_org_namespace_names_both_ways_to_publish() {
 fn a_listed_name_whose_account_is_gone_warns() {
     // io.github.joshiii-xyz/basalt is listed, and GitHub no longer has the
     // account (renamed). Since 0.4.0 that warns: the registry can accept new
-    // versions of the exact name from the same account. A rate-limited
-    // GitHub lookup warns too, without reaching the account check.
-    let (is_error, text) = tool(
-        "check_name",
-        json!({"server_name": "io.github.joshiii-xyz/basalt"}),
-    );
+    // versions of the exact name from the same account.
+    // This fixture is someone else's old username, and GitHub can free it:
+    // if this test goes red, first check api.github.com/users/joshiii-xyz
+    // still returns 404 and the name is still listed, then suspect Preflight.
+    let Some((is_error, text)) = check_account(
+        "io.github.joshiii-xyz/basalt",
+        "a_listed_name_whose_account_is_gone_warns",
+    ) else {
+        return;
+    };
     assert!(!is_error, "{text}");
     assert!(
-        text.contains("WARN  no GitHub account or organization named joshiii-xyz, but io.github.joshiii-xyz/basalt is already listed.")
-            || text.contains("couldn't check whether joshiii-xyz is a GitHub organization"),
+        text.contains("WARN  no GitHub account or organization named joshiii-xyz, but io.github.joshiii-xyz/basalt is already listed."),
         "{text}"
     );
     assert!(!text.contains("FAIL"), "{text}");
@@ -280,13 +307,12 @@ fn a_new_name_with_the_wrong_capitals_fails() {
     // GitHub spells the account Wolfe-Jam; the registry matches capitals
     // exactly, so a new io.github.wolfe-jam/ name would be refused at
     // publish. Since 0.4.0 Preflight fails it first, with the right spelling.
-    let (is_error, text) = tool(
-        "check_name",
-        json!({"server_name": "io.github.wolfe-jam/preflight-live-test"}),
-    );
-    if text.contains("couldn't check whether wolfe-jam is a GitHub organization") {
-        return; // rate-limited: the spelling wasn't looked up
-    }
+    let Some((is_error, text)) = check_account(
+        "io.github.wolfe-jam/preflight-live-test",
+        "a_new_name_with_the_wrong_capitals_fails",
+    ) else {
+        return;
+    };
     assert!(is_error, "{text}");
     assert!(
         text.contains("FAIL  GitHub spells this account Wolfe-Jam, not wolfe-jam. A new server name needs io.github.Wolfe-Jam/, capitals included"),
