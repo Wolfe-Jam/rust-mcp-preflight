@@ -255,6 +255,46 @@ fn an_org_namespace_names_both_ways_to_publish() {
 }
 
 #[test]
+#[ignore = "live: the MCP Registry, GitHub users API"]
+fn a_listed_name_whose_account_is_gone_warns() {
+    // io.github.joshiii-xyz/basalt is listed, and GitHub no longer has the
+    // account (renamed). Since 0.4.0 that warns: the registry can accept new
+    // versions of the exact name from the same account. A rate-limited
+    // GitHub lookup warns too, without reaching the account check.
+    let (is_error, text) = tool(
+        "check_name",
+        json!({"server_name": "io.github.joshiii-xyz/basalt"}),
+    );
+    assert!(!is_error, "{text}");
+    assert!(
+        text.contains("WARN  no GitHub account or organization named joshiii-xyz, but io.github.joshiii-xyz/basalt is already listed.")
+            || text.contains("couldn't check whether joshiii-xyz is a GitHub organization"),
+        "{text}"
+    );
+    assert!(!text.contains("FAIL"), "{text}");
+}
+
+#[test]
+#[ignore = "live: the MCP Registry, GitHub users API"]
+fn a_new_name_with_the_wrong_capitals_fails() {
+    // GitHub spells the account Wolfe-Jam; the registry matches capitals
+    // exactly, so a new io.github.wolfe-jam/ name would be refused at
+    // publish. Since 0.4.0 Preflight fails it first, with the right spelling.
+    let (is_error, text) = tool(
+        "check_name",
+        json!({"server_name": "io.github.wolfe-jam/preflight-live-test"}),
+    );
+    if text.contains("couldn't check whether wolfe-jam is a GitHub organization") {
+        return; // rate-limited: the spelling wasn't looked up
+    }
+    assert!(is_error, "{text}");
+    assert!(
+        text.contains("FAIL  GitHub spells this account Wolfe-Jam, not wolfe-jam. A new server name needs io.github.Wolfe-Jam/, capitals included"),
+        "{text}"
+    );
+}
+
+#[test]
 #[ignore = "live: crates.io, the MCP Registry, GitHub"]
 fn the_preflight_tool_matches_the_cli() {
     let text = server_json(
